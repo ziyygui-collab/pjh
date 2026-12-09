@@ -1,0 +1,178 @@
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
+
+for _, v in ipairs(CoreGui:GetChildren()) do
+    if v.Name == "HeavyAntilogUI" then v:Destroy() end
+end
+
+-- 1. Client-side deep property spoofing (intercepts all SoundId read attempts)
+if hookmetamethod and checkcaller then
+    local oldIndex
+    oldIndex = hookmetamethod(game, "__index", function(self, key)
+        if not checkcaller() and typeof(self) == "Instance" and self:IsA("Sound") then
+            if tostring(key):lower() == "soundid" then
+                return "rbxassetid://0"
+            end
+        end
+        return oldIndex(self, key)
+    end)
+end
+
+-- 2. Heavy URL obfuscation algorithm (completely hides consecutive original IDs)
+local function randomJunk(len)
+    local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789~`!@^*()_-+={[}]|:;<>,.?/"
+    local res = ""
+    for i = 1, len do
+        local idx = math.random(1, #chars)
+        res = res .. chars:sub(idx, idx)
+    end
+    return res
+end
+
+local function encodeDigitsRandomly(idStr)
+    local encoded = ""
+    for i = 1, #idStr do
+        local ch = idStr:sub(i, i)
+        if math.random(1, 2) == 1 then
+            -- Convert digits to URL hex encoding (%30 - %39)
+            encoded = encoded .. string.format("%%%02X", string.byte(ch))
+        else
+            encoded = encoded .. ch
+        end
+    end
+    return encoded
+end
+
+local function buildHeavyAntilog(rawId)
+    local cleanId = tostring(rawId):gsub("%D", "")
+    local payload = "http://roblox.com"
+    
+    -- Inject multi-layered fake hex IDs and noise at the beginning
+    for i = 1, 12 do
+        local fakeHex = string.format("0x%08X", math.random(100000, 16777215))
+        local tag = (math.random(1, 2) == 1) and "%69%64" or "%49%44"
+        payload = payload .. "&&&" .. tag .. "%3D" .. fakeHex .. randomJunk(math.random(12, 22))
+    end
+
+    -- Inject fake assetname interference blocks
+    for i = 1, 8 do
+        local fakeNum = encodeDigitsRandomly(tostring(math.random(100000000, 999999999)))
+        payload = payload .. "&&&%61%73s%65t%6Eam%65=^)+%26ID=" .. fakeNum .. randomJunk(math.random(15, 25))
+    end
+
+    -- Encode the real ID and hide it within deeply nested duplicate parameters (placed right after digits/letters to avoid breaking parsing)
+    local hiddenId = encodeDigitsRandomly(cleanId)
+    payload = payload .. "&&id=&Id=&iD=" .. hiddenId
+
+    -- Continue padding with interference parameters at the end
+    for i = 1, 10 do
+        local fakeHex = string.format("0x%08X", math.random(100000, 16777215))
+        payload = payload .. "&&&Id%3D" .. fakeHex .. randomJunk(math.random(14, 24))
+    end
+
+    return payload
+end
+
+-- 3. Create playback control UI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "HeavyAntilogUI"
+screenGui.ResetOnSpawn = false
+if not pcall(function() screenGui.Parent = CoreGui end) then
+    screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 250, 0, 120)
+frame.Position = UDim2.new(0.5, -125, 0.5, -60)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = screenGui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -30, 0, 28)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Heavy Antilog Player"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 13
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -28, 0, 0)
+closeBtn.BackgroundTransparency = 1
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(220, 80, 80)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 13
+closeBtn.Parent = frame
+
+local idBox = Instance.new("TextBox")
+idBox.Size = UDim2.new(1, -20, 0, 32)
+idBox.Position = UDim2.new(0, 10, 0, 32)
+idBox.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+idBox.Text = ""
+idBox.PlaceholderText = "Enter Audio ID (auto-hides after sending)..."
+idBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+idBox.Font = Enum.Font.Gotham
+idBox.TextSize = 12
+idBox.ClearTextOnFocus = false
+idBox.Parent = frame
+Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 6)
+
+local playBtn = Instance.new("TextButton")
+playBtn.Size = UDim2.new(1, -20, 0, 34)
+playBtn.Position = UDim2.new(0, 10, 0, 72)
+playBtn.BackgroundColor3 = Color3.fromRGB(55, 145, 85)
+playBtn.Text = "Obfuscate & Play"
+playBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+playBtn.Font = Enum.Font.GothamBold
+playBtn.TextSize = 13
+playBtn.Parent = frame
+Instance.new("UICorner", playBtn).CornerRadius = UDim.new(0, 6)
+
+playBtn.MouseButton1Click:Connect(function()
+    local cleanId = idBox.Text:gsub("%D", "")
+    if cleanId == "" then
+        playBtn.Text = "Please enter a valid numeric ID!"
+        playBtn.BackgroundColor3 = Color3.fromRGB(180, 70, 70)
+        task.wait(1.2)
+        playBtn.Text = "Obfuscate & Play"
+        playBtn.BackgroundColor3 = Color3.fromRGB(55, 145, 85)
+        return
+    end
+
+    -- Clear the input box immediately to prevent screen peeking
+    idBox.Text = ""
+
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    local remote = tool and tool:FindFirstChildWhichIsA("RemoteEvent", true)
+
+    if remote then
+        local heavyPayload = buildHeavyAntilog(cleanId)
+        pcall(function()
+            remote:FireServer("PlaySong", heavyPayload)
+            remote:FireServer(heavyPayload)
+        end)
+        playBtn.Text = "Heavy payload sent!"
+        playBtn.BackgroundColor3 = Color3.fromRGB(65, 115, 185)
+    else
+        playBtn.Text = "Please equip a Boombox first!"
+        playBtn.BackgroundColor3 = Color3.fromRGB(200, 130, 50)
+    end
+
+    task.wait(1.5)
+    playBtn.Text = "Obfuscate & Play"
+    playBtn.BackgroundColor3 = Color3.fromRGB(55, 145, 85)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    screenGui:Destroy()
+end)
